@@ -1,0 +1,109 @@
+### ================================================================
+### Inventory System - HTTP Test Script
+### Kiểm thử toàn bộ luồng: Register → Login → Summary → Logout → 401
+### Dùng với IntelliJ HTTP Client hoặc VS Code REST Client
+### ================================================================
+
+@baseUrl = http://localhost:8080
+@contentType = application/json
+
+### ----------------------------------------------------------------
+### BƯỚC 0: Đăng ký tài khoản mới (hoặc dùng dữ liệu từ data-sample.sql)
+### ----------------------------------------------------------------
+# @name register
+POST {{baseUrl}}/api/inventory/auth/register
+Content-Type: {{contentType}}
+
+{
+  "username": "alice",
+  "password": "password123",
+  "email": "alice@example.com"
+}
+
+### ----------------------------------------------------------------
+### BƯỚC 1: Đăng nhập - nhận Access Token & Refresh Token
+### ----------------------------------------------------------------
+# @name login
+POST {{baseUrl}}/api/inventory/auth/login
+Content-Type: {{contentType}}
+
+{
+  "username": "alice",
+  "password": "password123"
+}
+
+### Lưu token từ response vào biến (IntelliJ)
+@accessToken = {{login.response.body.$.access_token}}
+@refreshToken = {{login.response.body.$.refresh_token}}
+
+
+### ----------------------------------------------------------------
+### BƯỚC 2: Gọi API thống kê my-summary (Khi đã đăng nhập)
+### Mong đợi: 200 OK với total_spent và purchased_items
+### ----------------------------------------------------------------
+GET {{baseUrl}}/api/inventory/orders/my-summary
+Authorization: Bearer {{accessToken}}
+
+### Kết quả mong đợi (dựa trên dữ liệu mẫu trong data-sample.sql):
+### {
+###   "total_spent": 38500000.0,
+###   "purchased_items": [
+###     "Laptop Dell XPS 15",
+###     "Chuột Logitech MX Master",
+###     "Bàn phím Keychron K2",
+###     "Tai nghe Sony WH-1000XM5"
+###   ]
+### }
+
+
+### ----------------------------------------------------------------
+### BƯỚC 3 (Tuỳ chọn): Làm mới Access Token bằng Refresh Token
+### Mong đợi: 200 OK với access_token mới
+### ----------------------------------------------------------------
+POST {{baseUrl}}/api/inventory/auth/refresh
+Content-Type: {{contentType}}
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+
+### ----------------------------------------------------------------
+### BƯỚC 4: Đăng xuất
+### Mong đợi: 200 OK, tất cả token của user bị đánh dấu is_revoked = true
+### ----------------------------------------------------------------
+# @name logout
+POST {{baseUrl}}/api/inventory/auth/logout
+Authorization: Bearer {{accessToken}}
+
+### Response mong đợi:
+### { "message": "Đăng xuất thành công. 1 token đã bị thu hồi." }
+
+
+### ----------------------------------------------------------------
+### BƯỚC 5: Gọi lại API my-summary SAU KHI đăng xuất
+### Dùng đúng Access Token vừa bị revoke
+### Mong đợi: 401 Unauthorized (vì không còn active session trong DB)
+### ----------------------------------------------------------------
+GET {{baseUrl}}/api/inventory/orders/my-summary
+Authorization: Bearer {{accessToken}}
+
+### Response mong đợi: 401 Unauthorized
+### {
+###   "error": "..."
+### }
+
+
+### ----------------------------------------------------------------
+### BƯỚC 6 (Bổ sung): Thử dùng Refresh Token sau khi logout
+### Mong đợi: 401 Unauthorized (is_revoked = true)
+### ----------------------------------------------------------------
+POST {{baseUrl}}/api/inventory/auth/refresh
+Content-Type: {{contentType}}
+
+{
+  "refresh_token": "{{refreshToken}}"
+}
+
+### Response mong đợi: 401
+### { "error": "Refresh token đã bị thu hồi hoặc hết hạn" }
